@@ -34,3 +34,16 @@ powershell_wmf '4.0' do
   reboot_delay_mins 5
 end
 ```
+
+## Prerequisites and installation policy
+
+For WMF 3.0 and newer, an installed version at or above the request skips
+the entire installation, including .NET setup and reboot declarations.
+WMF 2.0 still manages the optional Windows features separately.
+
+- Set `manage_dotnet false` to manage .NET prerequisites externally.
+- Supply a positive `timeout` in seconds for the 3.0, 4.0 or 5.1 installer.
+- Set `fail_on_msu_error true` to stop on WMF 5.1 package errors. The
+  default preserves the existing behaviour of ignoring MSU failures.
+- Set `reboot_reason` to customise the message for a requested reboot.
+  This property alone never requests a reboot.

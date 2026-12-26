@@ -7,7 +7,10 @@ property :version, String, name_property: true, equal_to: %w(2.0 3.0 4.0 5.1)
 property :download_url, String
 property :checksum, String
 property :package, String
-property :timeout, Integer
+property :timeout, Integer, callbacks: { 'must be positive' => ->(value) { value > 0 } }
+property :manage_dotnet, [true, false], default: true
+property :fail_on_msu_error, [true, false], default: false
+property :reboot_reason, String
 property :dotnet_version, String
 property :reboot_mode, String, default: 'no_reboot', equal_to: %w(no_reboot immediate_reboot delayed_reboot)
 property :reboot_delay_mins, Integer, default: 0
@@ -58,7 +61,7 @@ action_class do
     return unless requested_reboot?
 
     reboot 'powershell reboot' do
-      reason "PowerShell #{new_resource.version} installation requires a reboot"
+      reason(new_resource.reboot_reason || "PowerShell #{new_resource.version} installation requires a reboot")
       delay_mins effective_reboot_delay_mins
       action :nothing
     end
@@ -98,7 +101,9 @@ action :install do
     return
   end
 
-  install_dotnet_dependency
+  return if new_resource.version != '2.0' && Powershell::VersionHelper.powershell_version?(new_resource.version)
+
+  install_dotnet_dependency if new_resource.manage_dotnet
   declare_reboot_resource
 
   case new_resource.version
@@ -117,11 +122,11 @@ action :install do
     windows_package 'Windows Management Framework Core 3.0' do
       source details[:url]
       checksum details[:checksum]
+      timeout new_resource.timeout if new_resource.timeout
       installer_type :custom
       options '/quiet /norestart'
       returns [0, 42, 127, 3010, 2_359_302]
       action :install
-      not_if { Powershell::VersionHelper.powershell_version?('3.0') }
       only_if { !details[:url].nil? && !details[:checksum].nil? }
 
       maybe_notify_reboot(self)
@@ -132,11 +137,11 @@ action :install do
     windows_package 'Windows Management Framework Core 4.0' do
       source details[:url]
       checksum details[:checksum]
+      timeout new_resource.timeout if new_resource.timeout
       installer_type :custom
       options '/quiet /norestart'
       returns [0, 42, 127, 3010, 2_359_302]
       action :install
-      not_if { Powershell::VersionHelper.powershell_version?('4.0') }
       only_if { !details[:url].nil? && !details[:checksum].nil? }
 
       maybe_notify_reboot(self)
@@ -149,22 +154,19 @@ action :install do
         source details[:url]
         checksum details[:checksum]
         action :create
-        not_if { Powershell::VersionHelper.powershell_version?('5.1') }
       end
 
       archive_file "#{Chef::Config[:file_cache_path]}\\wmf51.zip" do
         destination "#{Chef::Config[:file_cache_path]}\\wmf51"
         overwrite true
         action :extract
-        not_if { Powershell::VersionHelper.powershell_version?('5.1') }
       end
 
       msu_package 'Windows Management Framework Core 5.1' do
         source "#{Chef::Config[:file_cache_path]}\\wmf51\\#{details[:package]}"
         timeout details[:timeout]
-        ignore_failure true
+        ignore_failure !new_resource.fail_on_msu_error
         action :install
-        not_if { Powershell::VersionHelper.powershell_version?('5.1') }
 
         maybe_notify_reboot(self)
       end
@@ -173,9 +175,8 @@ action :install do
         source details[:url]
         checksum details[:checksum]
         timeout details[:timeout]
-        ignore_failure true
+        ignore_failure !new_resource.fail_on_msu_error
         action :install
-        not_if { Powershell::VersionHelper.powershell_version?('5.1') }
         only_if { !details[:url].nil? && !details[:checksum].nil? }
 
         maybe_notify_reboot(self)
