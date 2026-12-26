@@ -3,6 +3,8 @@
 provides :powershell_lcm
 unified_mode true
 
+property :manage_prerequisites, [true, false], default: true
+property :script_timeout, Integer, callbacks: { 'must be positive' => ->(value) { value > 0 } }
 property :temp_dir, String, default: lazy { "#{Chef::Config[:file_cache_path]}\\lcm_mof" }
 property :config_mode, String, default: 'ApplyOnly'
 property :reboot_node, [true, false], default: false
@@ -44,7 +46,8 @@ action_class do
     <<~EOH
       $LCM = (Get-DscLocalConfigurationManager)
       $LCM.ConfigurationMode -eq "#{new_resource.config_mode}" -and
-        $LCM.RefreshMode -eq "#{new_resource.refresh_mode}"
+        $LCM.RefreshMode -eq "#{new_resource.refresh_mode}" -and
+        $LCM.RebootNodeIfNeeded -eq #{powershell_boolean(new_resource.reboot_node)}
     EOH
   end
 
@@ -74,6 +77,28 @@ action_class do
       $LCM.RefreshMode -eq "#{new_resource.disabled_refresh_mode}"
     EOH
   end
+
+  def apply_lcm(script_name, script_code, guard)
+    directory 'Creating temporary directory to store LCM MOF files' do
+      path new_resource.temp_dir
+      guard_interpreter :powershell_script
+      action :create
+      not_if guard
+    end
+
+    directory 'Deleting temporary directory which stored LCM MOF files' do
+      path new_resource.temp_dir
+      recursive true
+      action :nothing
+    end
+
+    powershell_script script_name do
+      code script_code
+      timeout new_resource.script_timeout if new_resource.script_timeout
+      not_if guard
+      notifies :delete, 'directory[Deleting temporary directory which stored LCM MOF files]', :immediately
+    end
+  end
 end
 
 action :enable do
@@ -82,26 +107,8 @@ action :enable do
     return
   end
 
-  powershell_dsc 'default'
-
-  directory 'Creating temporary directory to store LCM MOF files' do
-    path new_resource.temp_dir
-    rights :read, 'Everyone'
-    action :create
-    not_if enable_lcm_guard
-  end
-
-  directory 'Deleting temporary directory which stored LCM MOF files' do
-    path new_resource.temp_dir
-    recursive true
-    action :nothing
-  end
-
-  powershell_script 'Configure and Enable LCM' do
-    code enable_lcm_code
-    not_if enable_lcm_guard
-    notifies :delete, 'directory[Deleting temporary directory which stored LCM MOF files]', :immediately
-  end
+  powershell_dsc 'default' if new_resource.manage_prerequisites
+  apply_lcm('Configure and Enable LCM', enable_lcm_code, enable_lcm_guard)
 end
 
 action :disable do
@@ -110,23 +117,9 @@ action :disable do
     return
   end
 
-  powershell_wmf '5.1'
-  powershell_dsc 'default'
-
-  directory 'Creating temporary directory to store LCM MOF files' do
-    path new_resource.temp_dir
-    rights :read, 'Everyone'
-    action :create
+  if new_resource.manage_prerequisites
+    powershell_wmf '5.1'
+    powershell_dsc 'default'
   end
-
-  powershell_script 'Disable LCM' do
-    code disable_lcm_code
-    not_if disable_lcm_guard
-  end
-
-  directory 'Deleting temporary directory which stored LCM MOF files' do
-    path new_resource.temp_dir
-    recursive true
-    action :delete
-  end
+  apply_lcm('Disable LCM', disable_lcm_code, disable_lcm_guard)
 end
