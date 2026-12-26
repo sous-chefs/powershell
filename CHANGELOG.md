@@ -10,6 +10,13 @@ Standardise files with files in sous-chefs/repo-management
 * Migrate the cookbook to custom resources and modernize Windows CI/test coverage
 * Reimplement reboot-delay support on the `powershell_wmf` resource
 
+## [7.1.0](https://github.com/sous-chefs/powershell/compare/v7.0.1...v7.1.0) (2026-12-26)
+
+
+### Features
+
+* control legacy WMF installation prerequisites and failures ([#218](https://github.com/sous-chefs/powershell/issues/218)) ([c9abe34](https://github.com/sous-chefs/powershell/commit/c9abe345366a29c74097542743c4ceb830bf6575))
+
 ## [7.0.1](https://github.com/sous-chefs/powershell/compare/v7.0.0...v7.0.1) (2026-05-01)
 
 
